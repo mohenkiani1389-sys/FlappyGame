@@ -16,11 +16,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlin.math.atan2
+import kotlin.math.min
 import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
@@ -35,142 +38,188 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-data class Pipe(val x: Float, val gapY: Float, val gapHeight: Float, val scored: Boolean = false)
+data class Pipe(val x: Float, val gapCenterY: Float, val scored: Boolean = false)
 
 @Composable
 fun FlappyGame() {
-    var birdY by remember { mutableFloatStateOf(500f) }
+    var birdY by remember { mutableFloatStateOf(0f) }
     var velocity by remember { mutableFloatStateOf(0f) }
     var pipes by remember { mutableStateOf(listOf<Pipe>()) }
     var score by remember { mutableIntStateOf(0) }
     var highScore by remember { mutableIntStateOf(0) }
     var gameOver by remember { mutableStateOf(false) }
     var started by remember { mutableStateOf(false) }
-    var tick by remember { mutableIntStateOf(0) }
 
-    val gravity = 0.6f
-    val jumpForce = -12f
-    val pipeWidth = 120f
-    val gapHeight = 400f
-    val pipeSpeed = 8f
-    val birdX = 200f
-    val birdRadius = 40f
-    val groundHeight = 150f
+    // تنظیمات فیزیک بازی
+    val gravity = 0.8f
+    val jumpForce = -15f
+    val pipeSpeed = 12f
+    val pipeGap = 600f
+    val pipeWidth = 150f
+    val birdRadius = 50f
+    val birdX = 300f
 
-    fun reset() {
-        birdY = 500f
-        velocity = 0f
-        pipes = emptyList()
-        score = 0
-        gameOver = false
-        started = false
-        tick = 0
-    }
-
-    LaunchedEffect(tick) {
-        if (!started || gameOver) return@LaunchedEffect
-        delay(16)
-        velocity += gravity
-        birdY += velocity
-
-        val newPipes = pipes.toMutableList()
-        if (tick % 90 == 0) {
-            val gapY = Random.nextFloat() * 600f + 200f
-            newPipes.add(Pipe(x = 1200f, gapY = gapY, gapHeight = gapHeight))
-        }
-        for (i in newPipes.indices) {
-            val p = newPipes[i]
-            val moved = p.copy(x = p.x - pipeSpeed)
-            if (!moved.scored && moved.x + pipeWidth < birdX) {
-                score++
-                newPipes[i] = moved.copy(scored = true)
-            } else {
-                newPipes[i] = moved
-            }
-        }
-        pipes = newPipes.filter { it.x + pipeWidth > -100 }
-
-        for (p in pipes) {
-            if (birdX + birdRadius > p.x && birdX - birdRadius < p.x + pipeWidth) {
-                val gapTop = p.gapY - p.gapHeight / 2
-                val gapBottom = p.gapY + p.gapHeight / 2
-                if (birdY - birdRadius < gapTop || birdY + birdRadius > gapBottom) {
-                    gameOver = true
-                    if (score > highScore) highScore = score
-                }
-            }
-        }
-        if (birdY - birdRadius < 0f || birdY + birdRadius > 1900f - groundHeight) {
-            gameOver = true
-            if (score > highScore) highScore = score
-        }
-        tick++
-    }
-
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF70C5CE))
             .pointerInput(started, gameOver) {
                 detectTapGestures {
-                    if (gameOver) reset() else {
-                        if (!started) started = true
+                    if (gameOver) {
+                        // ری‌استارت
+                        birdY = constraints.maxHeight / 2f
+                        velocity = 0f
+                        pipes = emptyList()
+                        score = 0
+                        gameOver = false
+                        started = false
+                    } else {
+                        started = true
                         velocity = jumpForce
                     }
                 }
             }
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val h = size.height
-            val w = size.width
-            drawCircle(Color.White.copy(alpha = 0.7f), 60f, Offset(w * 0.2f, 200f))
-            drawCircle(Color.White.copy(alpha = 0.7f), 50f, Offset(w * 0.3f, 220f))
-            drawCircle(Color.White.copy(alpha = 0.7f), 70f, Offset(w * 0.8f, 150f))
-            for (p in pipes) {
-                val gapTop = p.gapY - p.gapHeight / 2
-                val gapBottom = p.gapY + p.gapHeight / 2
-                drawRect(Color(0xFF4CAF50), Offset(p.x, 0f), Size(pipeWidth, gapTop))
-                drawRect(Color(0xFF2E7D32), Offset(p.x + pipeWidth - 20f, 0f), Size(20f, gapTop))
-                drawRect(Color(0xFF4CAF50), Offset(p.x, gapBottom), Size(pipeWidth, h - gapBottom - groundHeight))
-                drawRect(Color(0xFF2E7D32), Offset(p.x + pipeWidth - 20f, gapBottom), Size(20f, h - gapBottom - groundHeight))
+        val screenWidth = constraints.maxWidth.toFloat()
+        val screenHeight = constraints.maxHeight.toFloat()
+        val groundHeight = 200f
+
+        // مقداردهی اولیه پرنده
+        if (birdY == 0f) birdY = screenHeight / 2f
+
+        // حلقه اصلی بازی
+        LaunchedEffect(started, gameOver) {
+            if (!started || gameOver) return@LaunchedEffect
+            while (true) {
+                delay(16) // ~60fps
+                velocity += gravity
+                birdY += velocity
+
+                // ساخت لوله‌های جدید
+                if (pipes.isEmpty() || pipes.last().x < screenWidth - 800f) {
+                    val minGapY = pipeGap / 2f + 100f
+                    val maxGapY = screenHeight - groundHeight - pipeGap / 2f - 100f
+                    val randomY = Random.nextFloat() * (maxGapY - minGapY) + minGapY
+                    pipes = pipes + Pipe(x = screenWidth, gapCenterY = randomY)
+                }
+
+                // حرکت لوله‌ها و محاسبه امتیاز
+                val newPipes = pipes.map { pipe ->
+                    val newX = pipe.x - pipeSpeed
+                    var newScored = pipe.scored
+                    if (!newScored && newX + pipeWidth < birdX) {
+                        score++
+                        newScored = true
+                    }
+                    pipe.copy(x = newX, scored = newScored)
+                }.filter { it.x + pipeWidth > 0 }
+                pipes = newPipes
+
+                // تشخیص برخورد با لوله‌ها
+                for (pipe in pipes) {
+                    val gapTop = pipe.gapCenterY - pipeGap / 2f
+                    val gapBottom = pipe.gapCenterY + pipeGap / 2f
+
+                    if (birdX + birdRadius > pipe.x && birdX - birdRadius < pipe.x + pipeWidth) {
+                        if (birdY - birdRadius < gapTop || birdY + birdRadius > gapBottom) {
+                            gameOver = true
+                            if (score > highScore) highScore = score
+                        }
+                    }
+                }
+
+                // تشخیص برخورد با زمین و سقف
+                if (birdY + birdRadius > screenHeight - groundHeight || birdY - birdRadius < 0) {
+                    gameOver = true
+                    if (score > highScore) highScore = score
+                }
             }
-            drawRect(Color(0xFFDED895), Offset(0f, h - groundHeight), Size(w, groundHeight))
-            drawRect(Color(0xFFC9B458), Offset(0f, h - groundHeight), Size(w, 10f))
-            drawCircle(Color(0xFFFFC107), birdRadius, Offset(birdX, birdY))
-            drawCircle(Color(0xFF000000), 6f, Offset(birdX + 15f, birdY - 10f))
-            drawCircle(Color.White, 3f, Offset(birdX + 17f, birdY - 12f))
-            drawCircle(Color(0xFFFF5722), 12f, Offset(birdX + birdRadius - 5f, birdY))
         }
-        if (started) {
+
+        // رسم گرافیک بازی
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            // ابرها
+            drawCircle(Color.White.copy(alpha = 0.5f), 80f, Offset(screenWidth * 0.2f, 200f))
+            drawCircle(Color.White.copy(alpha = 0.5f), 60f, Offset(screenWidth * 0.3f, 250f))
+            drawCircle(Color.White.copy(alpha = 0.5f), 100f, Offset(screenWidth * 0.8f, 150f))
+
+            // لوله‌ها
+            for (pipe in pipes) {
+                val gapTop = pipe.gapCenterY - pipeGap / 2f
+                val gapBottom = pipe.gapCenterY + pipeGap / 2f
+                val pipeColor = Color(0xFF4CAF50)
+                val pipeBorderColor = Color(0xFF1B5E20)
+
+                // لوله بالا
+                drawRect(pipeBorderColor, Offset(pipe.x, 0f), Size(pipeWidth, gapTop))
+                drawRect(pipeColor, Offset(pipe.x + 10f, 0f), Size(pipeWidth - 20f, gapTop))
+                
+                // لوله پایین
+                drawRect(pipeBorderColor, Offset(pipe.x, gapBottom), Size(pipeWidth, screenHeight - gapBottom))
+                drawRect(pipeColor, Offset(pipe.x + 10f, gapBottom), Size(pipeWidth - 20f, screenHeight - gapBottom))
+            }
+
+            // زمین
+            drawRect(Color(0xFFDED895), Offset(0f, screenHeight - groundHeight), Size(screenWidth, groundHeight))
+            drawRect(Color(0xFFC9B458), Offset(0f, screenHeight - groundHeight), Size(screenWidth, 20f))
+
+            // پرنده (با چرخش)
+            val rotation = min(90f, (velocity * 5f)).coerceIn(-90f, 90f)
+            rotate(rotation, pivot = Offset(birdX, birdY)) {
+                drawCircle(Color(0xFFFFC107), birdRadius, Offset(birdX, birdY))
+                drawCircle(Color(0xFFFF9800), birdRadius, Offset(birdX - 10f, birdY), style = androidx.compose.ui.graphics.drawscope.Stroke(10f))
+                // چشم و منقار
+                drawCircle(Color.Black, 8f, Offset(birdX + 20f, birdY - 15f))
+                drawCircle(Color.White, 4f, Offset(birdX + 22f, birdY - 17f))
+                drawPath(
+                    path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(birdX + birdRadius - 5f, birdY - 10f)
+                        lineTo(birdX + birdRadius + 20f, birdY)
+                        lineTo(birdX + birdRadius - 5f, birdY + 10f)
+                        close()
+                    },
+                    color = Color(0xFFFF5722)
+                )
+            }
+        }
+
+        // نمایش امتیاز در طول بازی
+        if (started && !gameOver) {
             Text(
                 text = score.toString(),
-                fontSize = 64.sp,
+                fontSize = 80.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 80.dp)
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 80.dp)
             )
         }
+
+        // منوی شروع
         if (!started && !gameOver) {
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("🐦 Flappy", fontSize = 48.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Spacer(Modifier.height(16.dp))
-                Text("Tap to start", fontSize = 24.sp, color = Color.White)
+                Text("🐦 Flappy", fontSize = 56.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Spacer(Modifier.height(20.dp))
+                Text("Tap to start", fontSize = 28.sp, color = Color.White)
             }
         }
+
+        // صفحه باخت
         if (gameOver) {
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("Game Over", fontSize = 48.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Spacer(Modifier.height(24.dp))
-                Text("Score: $score", fontSize = 32.sp, color = Color.White)
-                Text("High: $highScore", fontSize = 24.sp, color = Color.White)
-                Spacer(Modifier.height(32.dp))
-                Text("Tap to restart", fontSize = 20.sp, color = Color.White)
+                Text("Game Over", fontSize = 56.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Spacer(Modifier.height(20.dp))
+                Text("Score: $score", fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("High Score: $highScore", fontSize = 28.sp, color = Color.White)
+                Spacer(Modifier.height(40.dp))
+                Text("Tap to restart", fontSize = 24.sp, color = Color.White)
             }
         }
     }
