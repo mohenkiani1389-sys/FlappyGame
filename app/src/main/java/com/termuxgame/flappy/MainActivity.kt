@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,7 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlin.math.abs
 import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
@@ -74,12 +74,10 @@ fun FlappyGame() {
         birdY += velocity
 
         val newPipes = pipes.toMutableList()
-
         if (tick % 90 == 0) {
             val gapY = Random.nextFloat() * 600f + 200f
             newPipes.add(Pipe(x = 1200f, gapY = gapY, gapHeight = gapHeight))
         }
-
         for (i in newPipes.indices) {
             val p = newPipes[i]
             val moved = p.copy(x = p.x - pipeSpeed)
@@ -92,7 +90,6 @@ fun FlappyGame() {
         }
         pipes = newPipes.filter { it.x + pipeWidth > -100 }
 
-        // برخورد با لوله‌ها
         for (p in pipes) {
             if (birdX + birdRadius > p.x && birdX - birdRadius < p.x + pipeWidth) {
                 val gapTop = p.gapY - p.gapHeight / 2
@@ -103,13 +100,10 @@ fun FlappyGame() {
                 }
             }
         }
-
-        // برخورد با سقف و زمین
         if (birdY - birdRadius < 0f || birdY + birdRadius > 1900f - groundHeight) {
             gameOver = true
             if (score > highScore) highScore = score
         }
-
         tick++
     }
 
@@ -119,9 +113,7 @@ fun FlappyGame() {
             .background(Color(0xFF70C5CE))
             .pointerInput(started, gameOver) {
                 detectTapGestures {
-                    if (gameOver) {
-                        reset()
-                    } else {
+                    if (gameOver) reset() else {
                         if (!started) started = true
                         velocity = jumpForce
                     }
@@ -131,40 +123,24 @@ fun FlappyGame() {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val h = size.height
             val w = size.width
-
-            // ابرها
             drawCircle(Color.White.copy(alpha = 0.7f), 60f, Offset(w * 0.2f, 200f))
             drawCircle(Color.White.copy(alpha = 0.7f), 50f, Offset(w * 0.3f, 220f))
             drawCircle(Color.White.copy(alpha = 0.7f), 70f, Offset(w * 0.8f, 150f))
-
-            // لوله‌ها
             for (p in pipes) {
                 val gapTop = p.gapY - p.gapHeight / 2
                 val gapBottom = p.gapY + p.gapHeight / 2
-                val pipeColor = Color(0xFF4CAF50)
-                val pipeDark = Color(0xFF2E7D32)
-
-                // لوله بالا
-                drawRect(pipeColor, Offset(p.x, 0f), Size(pipeWidth, gapTop))
-                drawRect(pipeDark, Offset(p.x + pipeWidth - 20f, 0f), Size(20f, gapTop))
-
-                // لوله پایین
-                drawRect(pipeColor, Offset(p.x, gapBottom), Size(pipeWidth, h - gapBottom - groundHeight))
-                drawRect(pipeDark, Offset(p.x + pipeWidth - 20f, gapBottom), Size(20f, h - gapBottom - groundHeight))
+                drawRect(Color(0xFF4CAF50), Offset(p.x, 0f), Size(pipeWidth, gapTop))
+                drawRect(Color(0xFF2E7D32), Offset(p.x + pipeWidth - 20f, 0f), Size(20f, gapTop))
+                drawRect(Color(0xFF4CAF50), Offset(p.x, gapBottom), Size(pipeWidth, h - gapBottom - groundHeight))
+                drawRect(Color(0xFF2E7D32), Offset(p.x + pipeWidth - 20f, gapBottom), Size(20f, h - gapBottom - groundHeight))
             }
-
-            // زمین
             drawRect(Color(0xFFDED895), Offset(0f, h - groundHeight), Size(w, groundHeight))
             drawRect(Color(0xFFC9B458), Offset(0f, h - groundHeight), Size(w, 10f))
-
-            // پرنده
             drawCircle(Color(0xFFFFC107), birdRadius, Offset(birdX, birdY))
             drawCircle(Color(0xFF000000), 6f, Offset(birdX + 15f, birdY - 10f))
             drawCircle(Color.White, 3f, Offset(birdX + 17f, birdY - 12f))
             drawCircle(Color(0xFFFF5722), 12f, Offset(birdX + birdRadius - 5f, birdY))
         }
-
-        // امتیاز بالای صفحه
         if (started) {
             Text(
                 text = score.toString(),
@@ -174,8 +150,6 @@ fun FlappyGame() {
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 80.dp)
             )
         }
-
-        // صفحه شروع
         if (!started && !gameOver) {
             Column(
                 modifier = Modifier.align(Alignment.Center),
@@ -186,8 +160,6 @@ fun FlappyGame() {
                 Text("Tap to start", fontSize = 24.sp, color = Color.White)
             }
         }
-
-        // صفحه Game Over
         if (gameOver) {
             Column(
                 modifier = Modifier.align(Alignment.Center),
@@ -202,9 +174,4 @@ fun FlappyGame() {
             }
         }
     }
-}
-
-@Composable
-private fun Text(text: String, fontSize: androidx.compose.ui.unit.TextUnit, fontWeight: FontWeight? = null, color: Color) {
-    androidx.compose.material3.Text(text = text, fontSize = fontSize, fontWeight = fontWeight, color = color)
 }

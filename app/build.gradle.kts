@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.termuxgame.flappy"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.termuxgame.flappy"
